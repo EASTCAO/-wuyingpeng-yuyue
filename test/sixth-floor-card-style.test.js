@@ -235,6 +235,12 @@ test('6F 文字排版保持居中，不再改成左下角', () => {
     assert.match(styles, /\.preview-scene-card h4\s*\{[\s\S]*?text-align:\s*center/);
 });
 
+test('6F 部分预约的竖排景名按文字取高，给进度条留出空间', () => {
+    const title = rule(String.raw`${CARD}\.partial\.is-vertical-title h4,\s*\n${CARD}\.full\.is-vertical-title h4`);
+    assert.ok(title, '部分预约与已约满的竖排卡片都要覆盖标题高度');
+    assert.match(title[1], /height:\s*auto;/);
+});
+
 test('6F 卡片不带编号，也不带装饰标签', () => {
     assert.doesNotMatch(source, /preview-scene-code|SCENE \//);
     assert.doesNotMatch(source, /preview-scene-number/);

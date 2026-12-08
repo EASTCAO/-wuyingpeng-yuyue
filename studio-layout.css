@@ -878,8 +878,8 @@
     /* 字号沿用上面统一的固定值，竖排卡片不再单独放大。 */
 }
 
-/* 满约卡的竖排景名如果继续撑满卡高，会把后面的"已约满"胶囊挤出卡片。
-   这里只覆盖满约状态，让景名按内容取高，和标签一起完整居中。 */
+/* 有预约的竖排景名按文字取高，给进度条或已约满标签留出空间。 */
+.preview-floor-map-sixth-floor .sixth-floor-layout-card.preview-scene-card.partial.is-vertical-title h4,
 .preview-floor-map-sixth-floor .sixth-floor-layout-card.preview-scene-card.full.is-vertical-title h4 {
     height: auto;
 }
