@@ -26,6 +26,7 @@ let bookingDateStripContext = '';
 
 let pendingCancelBookingId = null;
 let pendingCancelStudioId = null;
+let bookingUseReminderDay = '';
 let reminderInterval = null;
 let notifiedBookings = new Set(); // 记录已通知的预约ID
 let soundEnabled = true;
@@ -505,6 +506,7 @@ async function apiFetch(path, options = {}) {
         sessionStorage.removeItem('authToken');
         sessionStorage.removeItem('currentUser');
         currentUser = null;
+        closeBookingUseReminder();
         stopAutoRefresh();
         stopStateRefresh();
         document.getElementById('loginPage')?.classList.remove('hidden');
@@ -535,9 +537,10 @@ function startAutoRefresh() {
 
 // 切回前台立刻补一次，不用等下一个轮询周期。
 document.addEventListener('visibilitychange', () => {
-    if (!isPageVisible() || !autoRefreshInterval) return;
+    if (!isPageVisible()) return;
     if (bookingSaveInFlight || bookingDeleteInFlight) return;
-    loadBookings();
+    if (autoRefreshInterval) loadBookings();
+    else checkBookingUseReminder();
 });
 
 function stopAutoRefresh() {
@@ -561,6 +564,7 @@ function startStateRefresh() {
         if (!isPageVisible()) return;
         if (bookingSaveInFlight || bookingDeleteInFlight) return;
         renderAllViews();
+        checkBookingUseReminder();
     }, 30000);
 }
 
@@ -1150,6 +1154,7 @@ function changePassword() {
 function logout() {
     if (confirm('确定要退出吗？')) {
         currentUser = null;
+        closeBookingUseReminder();
         authToken = null;
         allBookings = [];
         simpleVideoTasks = [];
@@ -1562,6 +1567,7 @@ async function loadBookings({ includeHistory = bookingHistoryLoaded } = {}) {
 
             sortBookings();
             renderAllViews();
+            checkBookingUseReminder();
             if (isSimpleVideoRecipient()) loadSimpleVideoTasks();
             debugLog('✅ 从云端加载了', allBookings.length, '条预约');
             return true;
@@ -1583,6 +1589,7 @@ async function loadBookings({ includeHistory = bookingHistoryLoaded } = {}) {
             bookingHistoryLoaded = true;
             sortBookings();
             renderAllViews();
+            checkBookingUseReminder();
             if (isSimpleVideoRecipient()) loadSimpleVideoTasks();
             debugLog('✅ 从本地加载了', allBookings.length, '条预约');
             return true;
@@ -1687,6 +1694,7 @@ function getRenderSignature() {
         booking.endTime,
         booking.photographer,
         booking.needsSimpleVideo ? 1 : 0,
+        getBookingUseStatus(booking),
         getBookingNote(booking)
     ].join(',')).join(';');
 
@@ -2148,9 +2156,11 @@ function renderAvailabilityPanel() {
     }
 
     bookingsList.innerHTML = existingBookings.map(booking => {
+        const useStatus = getBookingUseStatusLabel(booking);
         const content = `
             <strong>${booking.startTime}-${booking.endTime}</strong>
             <span>${escapeHtml(booking.photographer)}</span>
+            ${useStatus ? `<span class="booking-use-status">${useStatus}</span>` : ''}
             ${getBookingNote(booking) ? `<em>${escapeHtml(getBookingNote(booking))}</em>` : ''}
         `;
         if (isSixthFloorRealScene || !canCancelBooking(booking)) {
@@ -2559,7 +2569,10 @@ async function addBooking() {
         notes: note, // 后端字段名是 notes
         needsSimpleVideo,
         simpleVideoTaskId: simpleVideoBookingContext?.taskId || '',
-        createdAt: new Date().toISOString() // 使用 ISO 格式
+        createdAt: originalBooking?.createdAt || new Date().toISOString(),
+        useConfirmed: originalBooking?.useConfirmed === true
+            && originalBooking.studio === studio && getDateOnly(originalBooking.date) === date
+            && originalBooking.startTime === startTime && originalBooking.endTime === endTime
     };
 
     const previousBookings = cloneBookings();
@@ -2668,7 +2681,8 @@ function showStudioDetail(studioId, { readOnly = false, readOnlyLabel = '' } = {
 
 function createStudioDetailBookingItem(booking) {
     const status = getBookingStatus(booking);
-    const statusText = status === 'ongoing' ? '进行中' : status === 'completed' ? '已结束' : '未开始';
+    const statusText = getBookingUseStatusLabel(booking)
+        || (status === 'ongoing' ? '进行中' : status === 'completed' ? '已结束' : '未开始');
     const note = getBookingNote(booking);
     const bookingId = inlineJsString(booking.id);
     const studioId = inlineJsString(booking.studio);
@@ -2763,6 +2777,107 @@ async function confirmCancelBooking() {
             }
         }
     });
+    checkBookingUseReminder();
+}
+
+function getBookingUseStatusLabel(booking) {
+    const status = getBookingUseStatus(booking);
+    return status === 'pending' ? '未确认 · 已占用' : status === 'confirmed' ? '已确认' : '';
+}
+
+function checkBookingUseReminder({ manual = false } = {}) {
+    if (!currentUser || !bookingsLoaded || !isPageVisible() || bookingSaveInFlight || bookingDeleteInFlight) return;
+    const modal = document.getElementById('bookingUseModal');
+    const isOpen = !modal.classList.contains('hidden');
+    const activeModal = modalFocusStack[modalFocusStack.length - 1]?.modal;
+    if (activeModal && activeModal !== modal) return;
+
+    const today = getChinaDate();
+    const key = `bookingUseReminder:${currentUser}`;
+    const reminderDay = `${key}:${today}`;
+    const pending = allBookings.filter(booking =>
+        booking.photographer === currentUser && getBookingUseStatus(booking) === 'pending'
+    );
+    document.getElementById('bookingUseMenuItem').classList.toggle('hidden', pending.length === 0);
+    if (!pending.length) {
+        if (isOpen) closeBookingUseReminder();
+        return;
+    }
+    if (!isOpen && !manual && (bookingUseReminderDay === reminderDay || localStorage.getItem(key) === today)) return;
+
+    const list = document.getElementById('bookingUseList');
+    const signature = JSON.stringify(pending.map(({ id, studio, date, startTime, endTime }) =>
+        [id, studio, date, startTime, endTime]
+    ));
+    if (!isOpen || list.dataset.signature !== signature) {
+        const restoreFocus = list.contains(document.activeElement);
+        list.dataset.signature = signature;
+        list.innerHTML = pending.map(booking => {
+            const id = inlineJsString(booking.id);
+            return `
+                <li class="booking-use-row">
+                    <strong>${escapeHtml(getStudioById(booking.studio)?.title || booking.studio)}</strong>
+                    <span>${formatDate(booking.date)} ${escapeHtml(booking.startTime)}-${escapeHtml(booking.endTime)}</span>
+                    <div class="booking-use-actions">
+                        <button type="button" class="btn btn-primary" onclick="confirmBookingUse(${id}, this)">确认使用</button>
+                        <button type="button" class="btn btn-secondary" onclick="showCancelBookingConfirm(${id})">取消预约</button>
+                    </div>
+                </li>
+            `;
+        }).join('');
+        if (restoreFocus) list.querySelector('button')?.focus();
+    }
+
+    if (!isOpen) {
+        bookingUseReminderDay = reminderDay;
+        localStorage.setItem(key, today);
+        openAccessibleModal('bookingUseModal', '[data-modal-close]');
+    }
+}
+
+function closeBookingUseReminder() {
+    const modal = document.getElementById('bookingUseModal');
+    if (modal && !modal.classList.contains('hidden')) closeAccessibleModal('bookingUseModal');
+}
+
+async function confirmBookingUse(bookingId, button) {
+    if (bookingSaveInFlight || bookingDeleteInFlight) return;
+    const booking = allBookings.find(item => item.id === bookingId);
+    if (!booking || booking.photographer !== currentUser || getBookingUseStatus(booking) !== 'pending') return;
+
+    bookingSaveInFlight = true;
+    button.disabled = true;
+    try {
+        if (isCloudMode()) {
+            const { studio, date, startTime, endTime } = booking;
+            const response = await apiFetch(`/api/bookings/${encodeURIComponent(bookingId)}/confirm-use`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ studio, date: getDateOnly(date), startTime, endTime })
+            });
+            if (!response.ok) {
+                const error = await response.json().catch(() => ({}));
+                if (response.status === 404 || response.status === 409) await loadBookings();
+                throw new Error(error.error || '确认失败，请重试');
+            }
+            const saved = await response.json();
+            if (currentUser === booking.photographer) upsertLocalBooking(saved);
+        } else {
+            const confirmed = { ...booking, useConfirmed: true };
+            localStorage.setItem('bookings', JSON.stringify(allBookings.map(item => item.id === bookingId ? confirmed : item)));
+            upsertLocalBooking(confirmed);
+        }
+        showToast('已确认使用', 'success');
+    } catch (error) {
+        showToast(error.message, 'error');
+    } finally {
+        bookingSaveInFlight = false;
+        button.disabled = false;
+        checkBookingUseReminder();
+        if (!button.isConnected) {
+            document.querySelector('#bookingUseModal:not(.hidden) .booking-use-actions button')?.focus();
+        }
+    }
 }
 
 function openAddBookingFromStudioDetail(studioId) {
@@ -2778,6 +2893,7 @@ function showBookingDetail(bookingId) {
     if (!booking) return;
 
     const canManageBooking = canCancelBooking(booking);
+    const useStatus = getBookingUseStatusLabel(booking);
 
     const detailHtml = `
         <div class="detail-item">
@@ -2796,6 +2912,7 @@ function showBookingDetail(bookingId) {
             <div class="detail-label">摄影师</div>
             <div class="detail-value">${escapeHtml(booking.photographer)}</div>
         </div>
+        ${useStatus ? `<div class="detail-item"><div class="detail-label">使用确认</div><div class="detail-value">${useStatus}</div></div>` : ''}
         ${getBookingNote(booking) ? `
         <div class="detail-item">
             <div class="detail-label">备注</div>

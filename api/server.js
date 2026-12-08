@@ -15,7 +15,8 @@ const {
   getStudioClosure,
   isWithinMaxBookingDuration,
   isBookingStartAvailable,
-  isBookingEditable
+  isBookingEditable,
+  getBookingUseStatus
 } = require('./booking-rules');
 
 const app = express();
@@ -286,6 +287,7 @@ async function ensureDatabase() {
     `);
     await client.query('ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "needsSimpleVideo" BOOLEAN NOT NULL DEFAULT FALSE');
     await client.query('ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "simpleVideoAcknowledged" BOOLEAN NOT NULL DEFAULT FALSE');
+    await client.query('ALTER TABLE bookings ADD COLUMN IF NOT EXISTS "useConfirmed" BOOLEAN NOT NULL DEFAULT FALSE');
     await client.query('CREATE INDEX IF NOT EXISTS bookings_date_start_idx ON bookings (date, "startTime")');
 
     const studioMigrations = [
@@ -707,7 +709,8 @@ app.put('/api/bookings/:id', requireAuth, writeLimiter, async (req, res) => {
 
       const result = await client.query(
         `UPDATE bookings
-         SET studio = $1, date = $2, "startTime" = $3, "endTime" = $4, notes = $5, "needsSimpleVideo" = $6
+         SET studio = $1, date = $2, "startTime" = $3, "endTime" = $4, notes = $5, "needsSimpleVideo" = $6,
+             "useConfirmed" = "useConfirmed" AND studio = $1 AND date = $2 AND "startTime" = $3 AND "endTime" = $4
          WHERE id = $7
          RETURNING *`,
         [studio, date, startTime, endTime, notes || '', needsSimpleVideo, id]
@@ -724,6 +727,35 @@ app.put('/api/bookings/:id', requireAuth, writeLimiter, async (req, res) => {
   } catch (error) {
     console.error('修改预约失败:', error);
     res.status(500).json({ error: '修改预约失败' });
+  }
+});
+
+app.post('/api/bookings/:id/confirm-use', requireAuth, writeLimiter, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { studio, date, startTime, endTime } = req.body || {};
+    const result = await pool.query('SELECT * FROM bookings WHERE id = $1', [id]);
+    const booking = result.rows[0];
+    if (!booking) return res.status(404).json({ error: '预约不存在或已取消' });
+    if (booking.photographer !== req.user.username) {
+      return res.status(403).json({ error: '只能确认自己的预约' });
+    }
+    if (!getBookingUseStatus(booking)) {
+      return res.status(400).json({ error: '这条预约目前无需确认' });
+    }
+
+    // 仅确认用户看见的那个时段，避免把其他设备刚改过的安排也确认了。
+    const updated = await pool.query(
+      `UPDATE bookings SET "useConfirmed" = TRUE
+       WHERE id = $1 AND photographer = $2 AND studio = $3 AND date = $4
+             AND "startTime" = $5 AND "endTime" = $6 RETURNING *`,
+      [id, req.user.username, studio, date, startTime, endTime]
+    );
+    if (!updated.rowCount) return res.status(409).json({ error: '预约已变更，请刷新后再确认' });
+    res.json(updated.rows[0]);
+  } catch (error) {
+    console.error('确认使用预约失败:', error);
+    res.status(500).json({ error: '确认失败，请重试' });
   }
 });
 

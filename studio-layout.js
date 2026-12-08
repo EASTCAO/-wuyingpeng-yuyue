@@ -392,6 +392,9 @@ function renderRealSceneCard(studio, state, index, layout = null) {
         && (isSeventhFloor || state.type === 'available' || state.type === 'partial');
     const showSceneReference = isSeventhFloor && reference?.coverSrcs?.length > 0;
     const closureTag = state.type === 'ended' ? '' : getClosureTagText(studio.id, getStudioOverviewDate());
+    const pendingUseCount = currentStudioFloor === '6F'
+        ? state.bookings.filter(booking => getBookingUseStatus(booking) === 'pending').length
+        : 0;
     return `
         <article
             class="preview-scene-card ${state.type}${state.bookings.length > 0 ? ' has-progress' : ''}${showSceneReference ? ' has-scene-reference' : ''}${showCover ? ' has-scene-cover' : ''}${position ? ' sixth-floor-layout-card' : ''}${verticalTitle ? ' is-vertical-title' : ''}"
@@ -421,6 +424,7 @@ function renderRealSceneCard(studio, state, index, layout = null) {
                 <div class="preview-scene-card-top">
                     ${renderStudioSceneTitle(studio.title, isSeventhFloor)}
                 </div>
+                ${pendingUseCount ? `<span class="preview-scene-use-pending-label" role="status">待确认 ${pendingUseCount}</span>` : ''}
                 ${closureTag ? `<span class="preview-scene-closure-label">${escapeHtml(closureTag)}</span>` : ''}
                 ${state.type === 'ended' ? `
                     <span class="preview-scene-expired-label" role="status">已过期</span>

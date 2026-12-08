@@ -2052,6 +2052,23 @@
     pointer-events: none;
 }
 
+.preview-scene-use-pending-label {
+    position: relative;
+    z-index: 2;
+    display: inline-block;
+    align-self: flex-start;
+    width: max-content;
+    margin-top: 4px;
+    padding: 2px 8px;
+    border-radius: var(--radius-pill);
+    background: #FDE7C2;
+    color: #7A4100;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1.4;
+    pointer-events: none;
+}
+
 @media (max-width: 768px) {
     .studio-closure-notice {
         margin: 0 4px 10px;

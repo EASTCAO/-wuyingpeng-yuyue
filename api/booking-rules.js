@@ -258,6 +258,17 @@
         return 'upcoming';
     }
 
+    function getBookingUseStatus(booking, now = Date.now()) {
+        // 5F 阳台虽然共用预约窗口，但不是 6F 场景。
+        if (!booking || !EXTENDED_WINDOW_STUDIO_IDS.includes(booking.studio) || booking.studio === '5F·阳台景') return '';
+        const createdAt = Date.parse(booking.createdAt);
+        if (!Number.isFinite(createdAt)) return '';
+        const date = getDateOnly(booking.date);
+        if (date < getChinaDate(2, createdAt) || date > getChinaDate(1, now)) return '';
+        if (getBookingStatus(booking, now) !== 'upcoming') return '';
+        return booking.useConfirmed === true ? 'confirmed' : 'pending';
+    }
+
     // bookings 必须是同一个棚位的预约；返回 dates 覆盖的时段中已被占用的百分比。
     function getBookedSlotPercentage(bookings, dates) {
         const startTimes = getBookingStartTimes();
@@ -372,6 +383,7 @@
         isBookingStartAvailable,
         isBookingEditable,
         getBookingStatus,
+        getBookingUseStatus,
         getBookedSlotPercentage,
         getSelectableDates,
         isSelectableDate,

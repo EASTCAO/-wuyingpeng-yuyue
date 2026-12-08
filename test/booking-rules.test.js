@@ -12,6 +12,33 @@ function chinaTime(year, month, day, hour = 0, minute = 0) {
 
 const NOON = chinaTime(2026, 8, 24, 12, 0);
 
+const EARLY_BOOKING = {
+    studio: '6F·走廊景',
+    date: '2026-08-25',
+    startTime: '08:30',
+    endTime: '09:00',
+    createdAt: new Date(chinaTime(2026, 8, 23, 23, 55)).toISOString()
+};
+
+test('6F 实景远期预约从前一天起提醒，到开始时结束；确认状态保持到开始前', () => {
+    assert.equal(rules.getBookingUseStatus(EARLY_BOOKING, chinaTime(2026, 8, 23, 23, 59)), '');
+    assert.equal(rules.getBookingUseStatus(EARLY_BOOKING, chinaTime(2026, 8, 24)), 'pending');
+    assert.equal(rules.getBookingUseStatus(EARLY_BOOKING, chinaTime(2026, 8, 25, 8, 29)), 'pending');
+    assert.equal(rules.getBookingUseStatus(EARLY_BOOKING, chinaTime(2026, 8, 25, 8, 30)), '');
+    assert.equal(rules.getBookingUseStatus({ ...EARLY_BOOKING, useConfirmed: true }, NOON), 'confirmed');
+});
+
+test('同日或次日才订的预约、其他棚位和 5F 阳台不提醒', () => {
+    for (const day of [24, 25]) {
+        const createdAt = new Date(chinaTime(2026, 8, day)).toISOString();
+        assert.equal(rules.getBookingUseStatus({ ...EARLY_BOOKING, createdAt }, chinaTime(2026, 8, 25, 8)), '');
+    }
+    for (const studio of ['5F·阳台景', '小木屋景', '6F无影棚']) {
+        assert.equal(rules.getBookingUseStatus({ ...EARLY_BOOKING, studio }, NOON), '');
+    }
+    assert.equal(rules.getBookingUseStatus({ ...EARLY_BOOKING, createdAt: '' }, NOON), '');
+});
+
 test('时间与分钟数可以无损互相转换', () => {
     assert.equal(rules.timeToMinutes('00:00'), 0);
     assert.equal(rules.timeToMinutes('08:30'), 510);

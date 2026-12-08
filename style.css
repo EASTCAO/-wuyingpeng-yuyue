@@ -1688,6 +1688,33 @@ textarea:focus-visible,
     white-space: nowrap;
 }
 
+.availability-booking-item .booking-use-status {
+    grid-column: 1 / -1;
+    font-size: 12px;
+}
+
+.booking-use-list {
+    display: grid;
+    gap: 10px;
+    list-style: none;
+    padding: 0;
+    margin: 0;
+}
+
+.booking-use-row {
+    display: grid;
+    gap: 6px;
+    border: 1px solid #E5E7EB;
+    border-radius: var(--radius-md);
+    padding: 12px;
+}
+
+.booking-use-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
 /* 详情显示 */
 .detail-item {
     margin-bottom: 16px;
